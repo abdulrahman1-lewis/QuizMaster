@@ -3,6 +3,7 @@ import Modal from "react-modal";
 import { SquareX } from "../icons";
 import { Link, useLocation } from "react-router-dom";
 import DownloadQuiz from "./DownloadQuiz";
+import { getIncorrectIndexes as computeIncorrectIndexes, getUserAnswer, isAnswerCorrect, formatAnswer } from "../../utils/quizGrading";
 
 const DoneModal = ({
     isActive,
@@ -22,34 +23,7 @@ const DoneModal = ({
     const [showDetails, setShowDetails] = useState(false);
     const location = useLocation();
 
-    const getIncorrectIndexes = () => {
-        const incorrect = [];
-
-        questions.forEach((question, index) => {
-            const userAnswer = userAnswers[index];
-            if (!userAnswer) {
-                incorrect.push(index);
-                return;
-            }
-
-            const correctAnswer = String(question.correctAnswer).trim().toLowerCase();
-            const userAns = Array.isArray(userAnswer)
-                ? userAnswer.map(a => String(a).toLowerCase().trim())
-                : [String(userAnswer).toLowerCase().trim()];
-
-            let isCorrect = false;
-            if (question.type === 'multiple') {
-                const correctAnswers = correctAnswer.split('||').map(a => a.trim().toLowerCase());
-                isCorrect = userAns.length === correctAnswers.length && userAns.every(ans => correctAnswers.includes(ans));
-            } else {
-                isCorrect = userAns[0] === correctAnswer;
-            }
-
-            if (!isCorrect) incorrect.push(index);
-        });
-
-        return incorrect;
-    };
+    const getIncorrectIndexes = () => computeIncorrectIndexes(questions, userAnswers);
 
     const incorrectCount = getIncorrectIndexes().length;
 
@@ -128,7 +102,7 @@ const DoneModal = ({
                                         </p>
                                         <div className="mt-4">
                                             <div className="text-2xl font-semibold text-accent">
-                                                {Math.round((amountCorrect / totalAmount) * 100)}%
+                                                {totalAmount ? Math.round((amountCorrect / totalAmount) * 100) : 0}%
                                             </div>
                                         </div>
                                     </div>
@@ -185,22 +159,8 @@ const DoneModal = ({
                             <div className="p-8">
                                 <div className="space-y-6">
                                     {questions.map((question, index) => {
-                                        const userAnswer = userAnswers[index];
-                                        const isCorrect = (() => {
-                                            if (!userAnswer) return false;
-                                            const correctAnswer = String(question.correctAnswer).trim().toLowerCase();
-                                            const userAns = Array.isArray(userAnswer)
-                                                ? userAnswer.map(a => a.toLowerCase().trim())
-                                                : [String(userAnswer).toLowerCase().trim()];
-
-                                            if (question.type === 'multiple') {
-                                                const correctAnswers = correctAnswer.split('||').map(a => a.trim().toLowerCase());
-                                                return userAns.length === correctAnswers.length &&
-                                                    userAns.every(ans => correctAnswers.includes(ans));
-                                            } else {
-                                                return userAns[0] === correctAnswer;
-                                            }
-                                        })();
+                                        const userAnswer = getUserAnswer(userAnswers, question, index);
+                                        const isCorrect = isAnswerCorrect(question, userAnswer);
 
                                         return (
                                             <div key={index} className={`p-6 rounded-xl border-2 ${isCorrect ? 'border-green-500 bg-green-50' : 'border-red-500 bg-red-50'}`}>
@@ -217,7 +177,7 @@ const DoneModal = ({
                                                     <div>
                                                         <span className="font-medium text-secondary">Your Answer: </span>
                                                         <span className={isCorrect ? 'text-green-700' : 'text-red-700'}>
-                                                            {Array.isArray(userAnswer) ? userAnswer.join(', ') : (userAnswer || 'No answer')}
+                                                            {formatAnswer(userAnswer)}
                                                         </span>
                                                     </div>
                                                     {!isCorrect && (

@@ -7,6 +7,7 @@ function Question({
   totalQuestions,
   onAnswer,
   isCompleted,
+  isLocked = false,
   onAnswerChange,
   answerCount,
   onReviewToggle,
@@ -19,8 +20,11 @@ function Question({
   const [droppedOption, setDroppedOption] = useState('');
   const [hasBeenCounted, setHasBeenCounted] = useState(false);
 
-  // Keep state in sync with saved answers without re-initializing on render
+  // Keep state in sync with saved answers (draft restore, review-again reset)
+  // without clobbering what the user is currently typing/selecting.
   useEffect(() => {
+    const sameList = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+
     if (savedAnswer && question.choices && typeof savedAnswer === 'string') {
       const idx = question.choices.findIndex((c) => c === savedAnswer);
       setSelectedIndex(idx >= 0 ? idx : null);
@@ -29,18 +33,18 @@ function Question({
     }
 
     if (Array.isArray(savedAnswer) && question.choices) {
-      setSelectedIndexes(
-        savedAnswer
-          .map((ans) => question.choices.findIndex((c) => c === ans))
-          .filter((i) => i >= 0)
-      );
+      const next = savedAnswer
+        .map((ans) => question.choices.findIndex((c) => c === ans))
+        .filter((i) => i >= 0);
+      setSelectedIndexes((prev) => (sameList(prev, next) ? prev : next));
     } else {
-      setSelectedIndexes([]);
+      setSelectedIndexes((prev) => (prev.length === 0 ? prev : []));
     }
 
     if (savedAnswer && typeof savedAnswer === 'string') {
-      setInputAnswer(savedAnswer);
-      setDroppedOption(savedAnswer);
+      // Only fill from the saved value when nothing is typed yet (e.g. restoring a draft)
+      setInputAnswer((prev) => (prev === '' ? savedAnswer : prev));
+      setDroppedOption((prev) => (prev === '' ? savedAnswer : prev));
     } else {
       setInputAnswer('');
       setDroppedOption('');
@@ -77,10 +81,10 @@ function Question({
     if (currentAnswer !== null && onAnswer) {
       onAnswer(questionIndex, null, currentAnswer);
     }
-  }, isFillBlank ? 999999 : 0); // 300ms delay for typing, instant for button clicks
+  }, isFillBlank ? 400 : 0); // short debounce for typing, instant for button clicks
 
   return () => clearTimeout(timer);
-  }, [inputAnswer, selectedIndexes, droppedOption, selectedIndex, isCompleted]);
+  }, [inputAnswer, selectedIndexes, droppedOption, selectedIndex, isCompleted, isLocked]);
 
   useEffect(() => {
     if (isCompleted) {
@@ -141,7 +145,7 @@ function Question({
   }, [inputAnswer, selectedIndexes, droppedOption, selectedIndex]);
 
   const handleChoiceClick = (index) => {
-    if (isCompleted) return;
+    if (isCompleted || isLocked) return;
 
     if (isMultipleAnswer) {
       setSelectedIndexes((prev) =>
@@ -175,6 +179,12 @@ function Question({
         </h3>
       </div>
 
+      {isLocked && !isCompleted && (
+        <p className="mb-3 text-sm font-medium text-red-500" role="status">
+          Time's up for this question.
+        </p>
+      )}
+
       {/* Answer Options */}
       <div className="space-y-4">
         {isDragAndDrop ? (
@@ -184,8 +194,8 @@ function Question({
               {question.choices.slice(0, answerCount).map((opt, idx) => (
                 <div
                   key={idx}
-                  draggable
-                  onDragStart={(e) => e.dataTransfer.setData('text/plain', opt)}
+                  draggable={!isLocked}
+                  onDragStart={(e) => { if (!isLocked) e.dataTransfer.setData('text/plain', opt); }}
                   className="px-4 py-2 bg-[var(--neutral-200)] text-black rounded-lg cursor-move hover:bg-[var(--neutral-300)] transition-colors duration-200 border border-primary"
                 >
                   {opt}
@@ -198,6 +208,7 @@ function Question({
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
                 e.preventDefault();
+                if (isLocked || isCompleted) return;
                 const data = e.dataTransfer.getData('text/plain');
                 setDroppedOption(data);
               }}
@@ -211,7 +222,7 @@ function Question({
             type="text"
             value={inputAnswer}
             onChange={(e) => setInputAnswer(e.target.value)}
-            disabled={isCompleted}
+            disabled={isCompleted || isLocked}
             className="w-full p-4 rounded-lg bg-[var(--neutral-200)] text-black border border-primary placeholder-[var(--neutral-600)] focus:outline-[var(--primary-400)] transition-colors duration-200"
             placeholder="Type your answer here"
           />
@@ -227,7 +238,7 @@ function Question({
                     type="checkbox"
                     checked={selectedIndexes.includes(idx)}
                     onChange={() => handleChoiceClick(idx)}
-                    disabled={isCompleted}
+                    disabled={isCompleted || isLocked}
                     className="w-5 h-5 text-accent border-primary rounded focus:ring-accent"
                   />
                   <span className="text-lg text-black">{choice}</span>
@@ -236,7 +247,7 @@ function Question({
                 <button
                   key={idx}
                   onClick={() => handleChoiceClick(idx)}
-                  disabled={isCompleted}
+                  disabled={isCompleted || isLocked}
                   className={`w-full text-left p-4 rounded-lg transition-all duration-200 border ${
                     selectedIndex === idx
                       ? 'bg-accent text-btn-primary border-accent shadow-lg'

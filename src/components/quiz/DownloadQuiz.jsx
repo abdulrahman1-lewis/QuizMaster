@@ -1,11 +1,18 @@
 import React from 'react';
 import { jsPDF } from 'jspdf';
+import { getUserAnswer, isAnswerCorrect, formatAnswer } from '../../utils/quizGrading';
 
-const DownloadQuiz = ({ questions, userAnswers, correctCount, category }) => {
+const DownloadQuiz = ({ questions = [], userAnswers = {}, category = 'Quiz' }) => {
   const handleDownload = () => {
+    if (!questions.length) return;
     const doc = new jsPDF();
     const totalQuestions = questions.length;
-    const percentage = ((correctCount / totalQuestions) * 100).toFixed(1);
+    // Grade from the answers themselves so the PDF never disagrees with the review screen.
+    const gradedCorrect = questions.filter((q, i) =>
+      isAnswerCorrect(q, getUserAnswer(userAnswers, q, i))
+    ).length;
+    const percentage = ((gradedCorrect / totalQuestions) * 100).toFixed(1);
+    const safeCategory = String(category || 'Quiz');
     const pageWidth = doc.internal.pageSize.getWidth();
     const pageHeight = doc.internal.pageSize.getHeight();
     const margin = 20;
@@ -35,7 +42,7 @@ const DownloadQuiz = ({ questions, userAnswers, correctCount, category }) => {
 
     // Category
     doc.setFontSize(16);
-    doc.text(category, pageWidth / 2, yPosition, { align: 'center' });
+    doc.text(safeCategory, pageWidth / 2, yPosition, { align: 'center' });
     yPosition += 12;
 
     // Divider line
@@ -46,7 +53,7 @@ const DownloadQuiz = ({ questions, userAnswers, correctCount, category }) => {
     // Score and Date
     doc.setFontSize(12);
     doc.setFont(undefined, 'bold');
-    doc.text(`Score: ${correctCount}/${totalQuestions} (${percentage}%)`, margin, yPosition);
+    doc.text(`Score: ${gradedCorrect}/${totalQuestions} (${percentage}%)`, margin, yPosition);
     yPosition += 7;
     doc.setFont(undefined, 'normal');
     doc.text(`Date: ${new Date().toLocaleDateString()}`, margin, yPosition);
@@ -54,23 +61,9 @@ const DownloadQuiz = ({ questions, userAnswers, correctCount, category }) => {
 
     // Questions
     questions.forEach((question, index) => {
-      const userAnswer = userAnswers[index];
-      const correctAnswer = question.correctAnswer;
-      const isCorrect = (() => {
-        if (!userAnswer) return false;
-        const correctAns = String(correctAnswer).trim().toLowerCase();
-        const userAns = Array.isArray(userAnswer)
-          ? userAnswer.map(a => a.toLowerCase().trim())
-          : [String(userAnswer).toLowerCase().trim()];
-
-        if (question.type === 'multiple') {
-          const correctAnswers = correctAns.split('||').map(a => a.trim().toLowerCase());
-          return userAns.length === correctAnswers.length &&
-          userAns.every(ans => correctAnswers.includes(ans));
-        } else {
-          return userAns[0] === correctAns;
-        }
-      })();
+      const userAnswer = getUserAnswer(userAnswers, question, index);
+      const correctAnswer = String(question.correctAnswer ?? '').split('||').map((a) => a.trim()).join(', ');
+      const isCorrect = isAnswerCorrect(question, userAnswer);
 
       // Check if we need a new page for this question
       checkPageBreak(40);
@@ -78,7 +71,7 @@ const DownloadQuiz = ({ questions, userAnswers, correctCount, category }) => {
       // Question number and text
       doc.setFontSize(11);
       doc.setFont(undefined, 'bold');
-      const questionLines = wrapText(`Question ${index + 1}: ${question.questionText}`, maxWidth);
+      const questionLines = wrapText(`Question ${index + 1}: ${question.questionText ?? question.text ?? ''}`, maxWidth);
       questionLines.forEach((line, i) => {
         if (i > 0) checkPageBreak(6);
         doc.text(line, margin, yPosition);
@@ -88,7 +81,7 @@ const DownloadQuiz = ({ questions, userAnswers, correctCount, category }) => {
 
       // User answer
       doc.setFont(undefined, 'normal');
-      const userAnswerText = Array.isArray(userAnswer) ? userAnswer.join(', ') : (userAnswer || 'No answer');
+      const userAnswerText = formatAnswer(userAnswer);
       const userAnswerLines = wrapText(`Your Answer: ${userAnswerText}`, maxWidth);
       userAnswerLines.forEach((line, i) => {
         if (i > 0) checkPageBreak(6);
@@ -108,10 +101,10 @@ const DownloadQuiz = ({ questions, userAnswers, correctCount, category }) => {
       doc.setFont(undefined, 'bold');
       if (isCorrect) {
         doc.setTextColor(0, 128, 0); // Green
-        doc.text('✓ Correct', margin, yPosition);
+        doc.text('Result: Correct', margin, yPosition);
       } else {
         doc.setTextColor(255, 0, 0); // Red
-        doc.text('✗ Incorrect', margin, yPosition);
+        doc.text('Result: Incorrect', margin, yPosition);
       }
       doc.setTextColor(0, 0, 0); // Reset to black
       yPosition += 6;
@@ -138,7 +131,8 @@ const DownloadQuiz = ({ questions, userAnswers, correctCount, category }) => {
     });
 
     // Save the PDF
-    doc.save(`${category}_quiz_results_${new Date().toISOString().split('T')[0]}.pdf`);
+    const fileSafe = safeCategory.replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '') || 'Quiz';
+    doc.save(`${fileSafe}_quiz_results_${new Date().toISOString().split('T')[0]}.pdf`);
   };
 
   return (

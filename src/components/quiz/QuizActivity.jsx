@@ -21,6 +21,7 @@ import { useQuizSubmission } from '../../hooks/useQuizSubmission';
 import { useQuizUI } from '../../hooks/useQuizUI';
 import quizDraftService from '../../services/quiz/quizDraftService';
 import { toast } from 'react-toastify';
+import { getUserAnswer, isAnswerCorrect, formatAnswer, countCorrect, mergeAnswer } from '../../utils/quizGrading';
 
 function QuizActivity() {
   const { category, subcategories, difficulty, amount } = useCategory();
@@ -82,20 +83,26 @@ function QuizActivity() {
     }
   };
 
-  const handleAnswerResult = (index, isCorrect) => {
+  const handleAnswerResult = (index, isCorrect, answer) => {
     if (typeof index !== 'number') return;
 
+    // Record the user's answer, keyed by questionId (used for scoring, review and PDF export)
+    const q = questions[index];
+    if (q && answer !== undefined && answer !== null) {
+      setUserAnswers((prev) => mergeAnswer(prev, q.questionId, answer));
+    }
+
+    if (typeof isCorrect !== 'boolean') return;
+
     setResultsByIndex((prev) => {
-      if (prev[index] === isCorrect) return prev; 
+      if (prev[index] === isCorrect) return prev;
       return {
         ...prev,
         [index]: isCorrect
       };
     });
 
-    if (typeof isCorrect === 'boolean') {
-      recordCorrect(isCorrect);
-    }
+    recordCorrect(isCorrect);
   };
 
   const scrollToQuestion = (index) => {
@@ -170,6 +177,8 @@ function QuizActivity() {
   // Optional timer: auto-submit when time runs out
   const timer = useQuizTimer({
     paused: completed || submittingResults,
+    totalQuestions: questions.length,
+    onQuestionChange: (i) => scrollToQuestion(i),
     onExpire: () => {
       toast.info("Time's up! Submitting your quiz.");
       if (handleSubmitRef.current) handleSubmitRef.current();
@@ -193,6 +202,7 @@ function QuizActivity() {
       setCompleted(false);
     }
 
+    timer.stop();
     setQuestions(reviewQuestions);
 
     setDoneActive(false);
@@ -323,7 +333,7 @@ function QuizActivity() {
               <button
                 onClick={async () => {
                   try {
-                    const calc = calculateScoreAndAnswers(questions);
+                    const calc = calculateScoreAndAnswers(questions, userAnswers);
                     const draft = {
                       userId: currentUser?.uid,
                       quizId: null,
@@ -370,6 +380,8 @@ function QuizActivity() {
                   questionIndex={i}
                   totalQuestions={questions.length}
                   isCompleted={completed}
+                  isLocked={timer.isQuestionLocked(i)}
+                  savedAnswer={userAnswers[q.questionId]}
                   onAnswer={handleAnswerResult}
                   onAnswerChange={recordAnswered}
                   answerCount={answerCount}
@@ -394,7 +406,6 @@ function QuizActivity() {
                     <DownloadQuiz
                       questions={questions}
                       userAnswers={userAnswers}
-                      correctCount={correctCount}
                       category={category}
                     />
                     <button
@@ -414,22 +425,8 @@ function QuizActivity() {
             {/* Detailed Results */}
             <div className="space-y-6">
               {questions.map((question, index) => {
-                const userAnswer = userAnswers[index];
-                const isCorrect = (() => {
-                  if (!userAnswer) return false;
-                  const correctAnswer = String(question.correctAnswer).trim().toLowerCase();
-                  const userAns = Array.isArray(userAnswer) 
-                    ? userAnswer.map(a => a.toLowerCase().trim())
-                    : [String(userAnswer).toLowerCase().trim()];
-                  
-                  if (question.type === 'multiple') {
-                    const correctAnswers = correctAnswer.split('||').map(a => a.trim().toLowerCase());
-                    return userAns.length === correctAnswers.length && 
-                           userAns.every(ans => correctAnswers.includes(ans));
-                  } else {
-                    return userAns[0] === correctAnswer;
-                  }
-                })();
+                const userAnswer = getUserAnswer(userAnswers, question, index);
+                const isCorrect = isAnswerCorrect(question, userAnswer);
 
                 return (
                   <div key={index} className={`p-6 rounded-xl border-2 bg-card ${isCorrect ? 'border-green-400' : 'border-red-400'}`}>
@@ -446,7 +443,7 @@ function QuizActivity() {
                       <div>
                         <span className="font-medium text-secondary">Your Answer: </span>
                         <span className={isCorrect ? 'text-green-700' : 'text-red-700'}>
-                          {Array.isArray(userAnswer) ? userAnswer.join(', ') : (userAnswer || 'No answer')}
+                          {formatAnswer(userAnswer)}
                         </span>
                       </div>
                       {!isCorrect && (
@@ -506,7 +503,7 @@ function QuizActivity() {
         <DoneModal
           isActive={setDoneActive}
           active={doneActive}
-          amountCorrect={correctCount}
+          amountCorrect={countCorrect(questions, userAnswers)}
           totalAmount={questions.length}
           questions={questions}
           userAnswers={userAnswers}

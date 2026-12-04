@@ -10,6 +10,7 @@ import QuizNavigator from './QuizNavigator';
 import QuizTimer from './QuizTimer';
 import { useQuizTimer } from '../../hooks/useQuizTimer';
 import { toast } from 'react-toastify';
+import { getUserAnswer, isAnswerCorrect, formatAnswer, countCorrect, mergeAnswer } from '../../utils/quizGrading';
 import { useAuth } from '../../contexts/AuthContext';
 import { useResults } from '../../contexts/ResultsContext';
 import quizDraftService from '../../services/quiz/quizDraftService';
@@ -157,10 +158,7 @@ function CustomQuizActivity() {
     const qid = q.questionId;
 
     if (answer !== undefined && answer !== null) {
-      setUserAnswers((prev) => ({
-        ...prev,
-        [qid]: answer
-      }));
+      setUserAnswers((prev) => mergeAnswer(prev, qid, answer));
     }
 
     if (isCorrect !== null) {
@@ -217,15 +215,17 @@ function CustomQuizActivity() {
     setDoneActive(true);
   };
 
-  const handleReviewAgain = (incorrectQids) => {
-    if (!Array.isArray(incorrectQids) || incorrectQids.length === 0) return;
+  // DoneModal passes indexes into the list it was given (displayQuestions).
+  const handleReviewAgain = (incorrectIndexes) => {
+    if (!Array.isArray(incorrectIndexes) || incorrectIndexes.length === 0) return;
 
-    const reviewQuestions = incorrectQids
-      .map((qid) => questions.find((q) => q.questionId === qid))
+    const reviewQuestions = incorrectIndexes
+      .map((i) => displayQuestions[i])
       .filter(Boolean);
 
     if (reviewQuestions.length === 0) return;
 
+    timer.stop();
     resetQuizState();
     setQuestions(reviewQuestions);
     setDoneActive(false);
@@ -239,6 +239,8 @@ function CustomQuizActivity() {
   // Optional timer: auto-submit when time runs out
   const timer = useQuizTimer({
     paused: completed || submittingResults,
+    totalQuestions: displayQuestions.length,
+    onQuestionChange: (i) => scrollToQuestion(i),
     onExpire: () => {
       toast.info("Time's up! Submitting your quiz.");
       if (handleSubmitRef.current) handleSubmitRef.current();
@@ -486,11 +488,12 @@ function CustomQuizActivity() {
                   data-question-index={i}
                 >
                   <Question
-                    key={`${q.questionId}-${userAnswers[q.questionId] || 'empty'}`}
+                    key={q.questionId}
                     question={q}
                     questionIndex={i}
                     totalQuestions={displayQuestions.length}
                     isCompleted={completed}
+                    isLocked={timer.isQuestionLocked(i)}
                     onAnswer={handleAnswerResult}
                     onAnswerChange={recordAnswered}
                     answerCount={answerCount}
@@ -525,22 +528,8 @@ function CustomQuizActivity() {
 
             <div className="space-y-6">
               {displayQuestions.map((question, index) => {
-                const userAnswer = userAnswers[question.questionId];
-                const isCorrect = (() => {
-                  if (!userAnswer) return false;
-                  const correctAnswer = String(question.correctAnswer).trim().toLowerCase();
-                  const userAns = Array.isArray(userAnswer) 
-                    ? userAnswer.map(a => a.toLowerCase().trim())
-                    : [String(userAnswer).toLowerCase().trim()];
-                  
-                  if (question.type === 'multiple') {
-                    const correctAnswers = correctAnswer.split('||').map(a => a.trim().toLowerCase());
-                    return userAns.length === correctAnswers.length && 
-                           userAns.every(ans => correctAnswers.includes(ans));
-                  } else {
-                    return userAns[0] === correctAnswer;
-                  }
-                })();
+                const userAnswer = getUserAnswer(userAnswers, question, index);
+                const isCorrect = isAnswerCorrect(question, userAnswer);
 
                 return (
                   <div key={question.questionId} className={`p-6 rounded-xl border-2 bg-card ${isCorrect ? 'border-green-400' : 'border-red-400'}`}>
@@ -557,7 +546,7 @@ function CustomQuizActivity() {
                       <div>
                         <span className="font-medium text-secondary">Your Answer: </span>
                         <span className={`font-medium ${isCorrect ? 'text-green-400' : 'text-red-400'}`}>
-                          {Array.isArray(userAnswer) ? userAnswer.join(', ') : (userAnswer || 'No answer')}
+                          {formatAnswer(userAnswer)}
                         </span>
                       </div>
                       {!isCorrect && (
@@ -613,8 +602,8 @@ function CustomQuizActivity() {
         <DoneModal
           isActive={setDoneActive}
           active={doneActive}
-          amountCorrect={correctCount}
-          totalAmount={questions.length}
+          amountCorrect={countCorrect(displayQuestions, userAnswers)}
+          totalAmount={displayQuestions.length}
           questions={displayQuestions}
           userAnswers={userAnswers}
           quizId={quizID}
