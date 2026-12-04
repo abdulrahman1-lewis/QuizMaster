@@ -26,6 +26,8 @@
  * ============================================================
  */
 
+import PollParticipation from "./PollParticipation";
+
 export default function CreatePollPanel({
 isCreator,
 isSignedIn,
@@ -77,6 +79,7 @@ return (
         </span>
 	}
 	</div>
+	{poll?.status && <PollParticipation poll={poll} className="mt-3" />}
     <p className="text-secondary mt-2 leading-relaxed">
     Create a poll, share the join code, and manage visibility.
     <br />

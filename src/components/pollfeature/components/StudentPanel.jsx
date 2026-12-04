@@ -18,6 +18,8 @@
  * ============================================================
  */
 
+import PollParticipation from "./PollParticipation";
+
 export default function StudentPanel({
 joinCodeInput,
 setJoinCodeInput,
@@ -105,6 +107,8 @@ return (
             {resultsVisible ? `Votes: ${totalVotes}` : "Results hidden"}
         </p>
         </div>
+
+        <PollParticipation poll={poll} className="mt-3" />
 
         {pollClosed && (
         <div className="mt-4 rounded-xl border border-yellow-400/60 bg-yellow-900/20 p-3 text-sm text-yellow-100">

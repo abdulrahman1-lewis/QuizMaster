@@ -10,6 +10,7 @@ import {
   setShowLiveResults,
   submitVote,
   subscribeToPoll,
+  recordPollView,
 } from "../../services/polls/pollService";
 import CreatePollPanel from "./components/CreatePollPanel.jsx";
 import PollQuestionSection from "./components/PollQuestionSection.jsx";
@@ -202,6 +203,10 @@ export default function Poll() {
         return;
       }
       setCurrentPollId(found.id);
+      // Count this person as a viewer (once per user). The creator isn't counted.
+      if (currentUser?.uid && found.data?.createdBy !== currentUser.uid) {
+        recordPollView(found.id, currentUser.uid);
+      }
       // Do not set joinCode here; joinCode is a creator-only value.
       setHasSubmitted(false);
       setStudentSelection([]);
