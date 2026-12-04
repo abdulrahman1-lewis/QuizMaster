@@ -90,7 +90,8 @@ export async function createPoll({ question, options, createdBy }) {
       status: "open",
       question,
       options,
-	  numVoters: 0, 
+      numVoters: 0,
+      numViewers: 0,
       votes,
       showLiveResults: false,
     });
@@ -170,6 +171,36 @@ export async function getUserVote(pollId, userId) {
   }
 }
 
+/**
+ * Record that a user viewed (joined) a poll. Counts each user at most once by
+ * writing polls/{pollId}/views/{userId} and bumping numViewers in one transaction.
+ * Safe to call repeatedly; never throws (view counting must not block joining).
+ */
+export async function recordPollView(pollId, userId) {
+  if (!pollId || !userId) return false;
+  const ref = doc(db, POLLS_COLLECTION, pollId);
+  const viewRef = doc(db, POLLS_COLLECTION, pollId, "views", userId);
+  try {
+    return await runTransaction(db, async (transaction) => {
+      const existing = await transaction.get(viewRef);
+      if (existing.exists()) return false;
+
+      const snap = await transaction.get(ref);
+      if (!snap.exists()) return false;
+
+      transaction.update(ref, {
+        numViewers: (Number(snap.data().numViewers) || 0) + 1,
+        updatedAt: serverTimestamp(),
+      });
+      transaction.set(viewRef, { userId, createdAt: serverTimestamp() });
+      return true;
+    });
+  } catch (error) {
+    console.warn("Could not record poll view:", error?.code || error?.message);
+    return false;
+  }
+}
+
 export async function submitVote(pollId, optionIndexes, userId) {
   if (!userId) throw handleFirebaseError(new Error("Sign in to vote."));
   const ref = doc(db, POLLS_COLLECTION, pollId);
@@ -192,7 +223,7 @@ export async function submitVote(pollId, optionIndexes, userId) {
       const existingVote = await transaction.get(voteRef);
       if (existingVote.exists()) throw new Error("You already voted.");
 
-	  const newNumVoters = data.numVoters + 1;
+      const newNumVoters = (Number(data.numVoters) || 0) + 1;
       const newVotes = [...data.votes];
       optionIndexes.forEach((i) => {
         newVotes[i] = (newVotes[i] || 0) + 1;

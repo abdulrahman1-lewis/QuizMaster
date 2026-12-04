@@ -3,7 +3,7 @@
  */
 import {
     createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, sendPasswordResetEmail, updatePassword, updateProfile, onAuthStateChanged,
-    EmailAuthProvider, reauthenticateWithCredential, signInWithPopup, GoogleAuthProvider, GithubAuthProvider, OAuthProvider, updateEmail
+    EmailAuthProvider, reauthenticateWithCredential, linkWithCredential, sendEmailVerification, signInWithPopup, GoogleAuthProvider, GithubAuthProvider, OAuthProvider, updateEmail
 } from 'firebase/auth';
 import { doc, setDoc, getDoc, updateDoc, deleteDoc } from 'firebase/firestore';
 import { auth, db, handleFirebaseError, withRetry, timestamp } from '../firebase/firebaseService';
@@ -226,14 +226,23 @@ class AuthService {
         }
 
         try {
-            // Check if user is already signed in
-            if (auth.currentUser) {
-                await signOut(auth);
-            }
+            const email_ = String(email).trim();
+            const current = auth.currentUser;
+            let userCredential;
 
-            const userCredential = await withRetry(() =>
-                createUserWithEmailAndPassword(auth, email, password)
-            );
+            if (current && current.isAnonymous) {
+                // The app signs visitors in anonymously. Upgrade that session in place
+                // instead of signing out (which races with the anonymous re-sign-in).
+                const credential = EmailAuthProvider.credential(email_, password);
+                userCredential = await withRetry(() => linkWithCredential(current, credential));
+            } else {
+                if (current) {
+                    await signOut(auth);
+                }
+                userCredential = await withRetry(() =>
+                    createUserWithEmailAndPassword(auth, email_, password)
+                );
+            }
 
             const user = userCredential.user;
 
@@ -246,6 +255,11 @@ class AuthService {
             // Create complete user document
             const userDoc = this.createCompleteUserDocument(user, userData);
             await setDoc(doc(db, 'users', user.uid), userDoc);
+
+            // Best-effort: a failure to send the verification email must not fail sign-up.
+            sendEmailVerification(user).catch((err) =>
+                console.warn('Could not send verification email:', err?.code || err?.message)
+            );
 
             return {
                 success: true,

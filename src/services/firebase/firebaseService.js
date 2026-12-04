@@ -53,15 +53,27 @@ export const handleFirebaseError = (error) => {
 };
 
 // Retry mechanism for Firebase operations
+const TRANSIENT_ERROR_CODES = new Set([
+    'auth/network-request-failed',
+    'unavailable',
+    'deadline-exceeded',
+    'resource-exhausted',
+    'internal',
+]);
+
+// Only transient failures are retried. Retrying e.g. auth/email-already-in-use or
+// auth/wrong-password just delays the error by seconds (and can mask a request that
+// actually succeeded the first time).
 export const withRetry = async (operation, maxRetries = 3, delay = 700) => {
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
         try {
             return await operation();
         } catch (error) {
-            if (attempt === maxRetries) {
+            const retryable = TRANSIENT_ERROR_CODES.has(error?.code);
+            if (!retryable || attempt === maxRetries) {
                 throw handleFirebaseError(error);
             }
-        
+
             await new Promise(resolve => setTimeout(resolve, delay * attempt));
         }
     }

@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import authService from '../services/auth/authService';
 import { ensureOAuthUsername, reserveUsername } from '../services/firebase/usernameService';
 
@@ -12,6 +12,8 @@ export const AuthProvider = ({ children }) => {
     const [isGoogleAuth, setIsGoogleAuth] = useState(false);
     const [authInitialized, setAuthInitialized] = useState(false);
     const [isRegistering, setIsRegistering] = useState(false);
+    // Ref (not state) so the auth listener closure always sees the current value.
+    const isRegisteringRef = useRef(false);
 
     // Single useEffect to handle all auth initialization
     useEffect(() => {
@@ -40,6 +42,13 @@ export const AuthProvider = ({ children }) => {
                             setUser(firebaseUser);
                             setProfile(null);
                             setError(null);
+                            return;
+                        }
+
+                        // During email sign-up, Firebase signs the new user in before their
+                        // Firestore profile exists. signUp() sets user/profile itself once the
+                        // profile is written, so don't treat the missing profile as an error.
+                        if (isRegisteringRef.current) {
                             return;
                         }
 
@@ -215,6 +224,7 @@ export const AuthProvider = ({ children }) => {
     const signUp = useCallback(async (userData) => {
         // Don't set global loading - let components handle their own loading states
         setError(null);
+        isRegisteringRef.current = true;
         setIsRegistering(true);
 
         try {
@@ -247,6 +257,7 @@ export const AuthProvider = ({ children }) => {
             }
             throw err;
         } finally {
+            isRegisteringRef.current = false;
             setIsRegistering(false);
         }
     }, []);

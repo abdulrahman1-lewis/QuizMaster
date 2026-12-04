@@ -3,6 +3,19 @@ import { shuffle } from '../utils/shuffle';
 import { generateChoicesForQuestion } from '../utils/generateChoicesForQuestion';
 import { useAuth } from '../contexts/AuthContext';
 
+// Stable, collision-resistant id from the full question text.
+// (btoa() throws on non-Latin1 text, and truncating it made similar questions collide.)
+const stableHash = (text = '') => {
+  let h1 = 5381;
+  let h2 = 52711;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    h1 = (h1 * 33) ^ c;
+    h2 = (h2 * 33) ^ c;
+  }
+  return `${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}`;
+};
+
 export const useDefaultQuiz = ({ category, subcategories, difficulty, amount }) => {
   const [questions, setQuestions] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -58,7 +71,7 @@ export const useDefaultQuiz = ({ category, subcategories, difficulty, amount }) 
           else tag = 'single';
 
           const correctAnswer = row.correct_answer ?? row.correct;
-          const questionId = row.questionId || `default_${btoa(row.question).replace(/[^a-zA-Z0-9]/g, '').substring(0, 16)}`;
+          const questionId = row.questionId || row.id || `default_${stableHash(row.question)}`;
 
           const originalOptions = [
             row.option_1 ?? row.a,
