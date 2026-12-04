@@ -268,6 +268,28 @@
 }
 ```
 
+### 7. Polls Collection
+
+```javascript
+{
+	joinCode: "string",        // 6-digit code
+	createdBy: "string",       // users.uid of the creator
+	question: "string",
+	options: "array",          // 2-10 strings
+	votes: "array",            // per-option tally (same length as options)
+	numVoters: "number",       // people who voted (each user counted once)
+	numViewers: "number",      // people who opened the poll (each user counted once) - #579
+	status: "open | closed | ended",
+	showLiveResults: "boolean",
+	createdAt: "timestamp",
+	updatedAt: "timestamp",
+	endedAt: "timestamp"
+}
+// Subcollections (doc id = user uid, one per user):
+//   polls/{pollId}/votes/{uid} -> { optionIndexes, userId, createdAt }
+//   polls/{pollId}/views/{uid} -> { userId, createdAt }   // guards numViewers against double counting
+```
+
 **Last Schema Audit:** November 12, 2025
 **Next Recommended Audit:** December 1, 2025
 ```

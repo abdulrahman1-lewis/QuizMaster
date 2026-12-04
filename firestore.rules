@@ -88,13 +88,13 @@ service cloud.firestore {
 
     match /users_public/{userId} {
       allow read: if true;
-      allow create, update: if request.auth != null && request.auth.uid == request.auth.uid;
-      allow delete: if request.auth != null && resource.auth.uid == request.auth.uid;
+      allow create, update: if request.auth != null && request.auth.uid == userId;
+      allow delete: if request.auth != null && request.auth.uid == userId;
     }
 
     match /feedback/{feedbackId} {
       allow read: if true;
-      allow create, update, delete: if request.auth != null && request,auth.uid == userId;
+      allow create, update, delete: if false;
     }
 
     match /polls/{pollId} {
@@ -122,15 +122,28 @@ service cloud.firestore {
           )
         ) || (
           request.auth != null
-          && request.resource.data.diff(resource.data).changedKeys().hasOnly(['votes', 'updatedAt'])
+          && request.resource.data.diff(resource.data).changedKeys().hasOnly(['votes', 'numVoters', 'updatedAt'])
           && request.resource.data.votes is list
           && request.resource.data.votes.size() == resource.data.options.size()
           && resource.data.status == 'open'
           && !exists(/databases/$(database)/documents/polls/$(pollId)/votes/$(request.auth.uid))
           && existsAfter(/databases/$(database)/documents/polls/$(pollId)/votes/$(request.auth.uid))
+        ) || (
+          // A user opening the poll counts once as a viewer (#579)
+          request.auth != null
+          && request.resource.data.diff(resource.data).changedKeys().hasOnly(['numViewers', 'updatedAt'])
+          && request.resource.data.numViewers == resource.data.get('numViewers', 0) + 1
+          && !exists(/databases/$(database)/documents/polls/$(pollId)/views/$(request.auth.uid))
+          && existsAfter(/databases/$(database)/documents/polls/$(pollId)/views/$(request.auth.uid))
         );
 
       allow delete: if false;
+
+      match /views/{userId} {
+        allow read: if request.auth != null && request.auth.uid == userId;
+        allow create: if request.auth != null && request.auth.uid == userId;
+        allow update, delete: if false;
+      }
 
       match /votes/{userId} {
         allow read: if request.auth != null && request.auth.uid == userId;
